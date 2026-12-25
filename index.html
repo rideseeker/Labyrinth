@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Tilt labyrinth</title>
+<meta name="claude:search" content="A wooden marble labyrinth game played by tilting an iPad or phone, using its motion sensor. The player rolls a steel ball along a painted line past holes to the finish, on three set boards or a shuffled one. It can also be played by dragging or with arrow keys, and a robot can play it. Also known as a tilt maze, ball maze or marble maze.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--red:#a3231b;--deep:#7d1611;--cream:#fff3dc;--sun:#ffc83d;--ink:#2c1509}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(circle at 50% 38%,#bd3024,var(--red) 45%,var(--deep));color:var(--cream);font:500 16px/1.35 Fredoka,"Arial Rounded MT Bold",system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button,select{font:inherit;color:inherit;min-height:44px;border:0;border-radius:12px;background:#0003;padding:0 14px;cursor:pointer;touch-action:manipulation}
+select option{color:#2c1509;background:#fff}
+button[aria-pressed=true]{background:var(--cream);color:var(--ink)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+#app{height:100%;display:flex;flex-direction:column;padding:10px 16px 12px;gap:8px}
+header,footer,#set{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center}
+h1{font-size:clamp(22px,3.4vw,34px);line-height:1.05;font-weight:600;margin:0 auto 0 0}
+</style></head><body><div id="app">
+<header><h1>Tilt labyrinth</h1>
+<select id="board" aria-label="Board"><option value="0">First roll</option><option value="1">Workshop</option><option value="2">Master</option><option value="3">Shuffled</option></select>
+<button id="gear" aria-expanded="false" aria-controls="set">Settings</button><claude-share></claude-share></header>
+<style>
+#set{background:#0003;border-radius:16px;padding:8px 14px;gap:8px 18px}
+#set label{display:flex;gap:10px;align-items:center;min-height:44px}
+input[type=range]{width:130px;accent-color:var(--sun)}input[type=checkbox]{width:24px;height:24px;accent-color:var(--sun)}
+</style>
+<div id="set" hidden>
+<label>Sensitivity <input id="sens" type="range" min="0.2" max="1.4" step="0.1" value="0.6"></label>
+<label><input id="chk" type="checkbox" checked> Checkpoints</label>
+<label><input id="snd" type="checkbox" checked> Sound</label>
+<button id="rot">Ball rolls the wrong way? Turn controls 90°</button></div>
+<style>
+#stats{display:flex;justify-content:center;gap:clamp(18px,5vw,56px);font-variant-numeric:tabular-nums}
+#stats b{font-size:24px;font-weight:600;margin-left:6px}
+#stage{flex:1;min-height:0;display:grid;place-items:center;touch-action:none;position:relative}
+#box{position:relative;border-radius:14px;background:repeating-linear-gradient(2deg,#0000 0 7px,#7a3f1220 7px 8px,#0000 8px 17px,#fff2 17px 18px),linear-gradient(135deg,#eebb78,#cf8f49);box-shadow:inset 0 2px 0 #ffe3b5,inset 0 -5px 0 #9b5f28,0 26px 40px #3b060599,0 6px 0 #8a5222}
+#well{position:absolute;background:#1d0d06;border-radius:6px;box-shadow:inset 0 6px 14px #000;perspective:1100px}
+#cv{position:absolute;inset:0;width:100%;height:100%;border-radius:4px;will-change:transform}
+.knob{position:absolute;background:repeating-linear-gradient(var(--a),#5d1009 0 3px,#e2473a 3px 9px);border-radius:8px;box-shadow:0 8px 12px #3b060588}
+.knob::after{content:"";position:absolute;inset:0;border-radius:8px;background:linear-gradient(var(--b),#0008,#fff5 35%,#0000 55%,#0008)}
+#kx{--a:90deg;--b:90deg;width:16%;height:22px;bottom:-22px;left:42%}
+#ky{--a:0deg;--b:180deg;height:20%;width:22px;right:-22px;top:40%}
+#msg{min-height:44px;text-align:center;display:flex;align-items:center;justify-content:center;gap:12px;margin-top:20px}
+#next{background:var(--sun);color:var(--ink)}
+footer button{min-width:92px}#go{background:var(--sun);color:var(--ink);font-weight:600;font-size:18px;padding:0 22px}
+</style>
+<div id="stats"><span>Time<b id="time">0.0</b></span><span>Lost<b id="lost">0</b></span><span>Reached<b id="far">0</b></span><span>Best<b id="best">–</b></span></div>
+<div id="stage"><div id="box"><div id="well"><canvas id="cv" role="img" aria-label="Wooden labyrinth board with a steel ball, walls and holes"></canvas></div><i class="knob" id="kx"></i><i class="knob" id="ky"></i></div></div>
+<div id="msg" role="status"><span id="txt">Hold the iPad flat and tap Play by tilting.</span><button id="next" hidden>Next board</button></div>
+<footer><button id="go">Play by tilting</button><button id="touch" aria-pressed="false">Drag instead</button><button id="robot" aria-pressed="false">Watch the robot</button><button id="again">Restart</button></footer>
+</div>
+<script>
+/*core*/
+// All lengths are millimetres, times are seconds. The board is built from square cells.
+const C=36,BR=6,HR=8,WT=5,G=9810*5/7; // cell, ball radius, hole radius, wall thickness, rolling gravity
+const LEVELS=[{w:6,h:4,holes:.3,gaps:.1,seed:5},{w:7,h:5,holes:.5,gaps:.3,seed:11},{w:8,h:6,holes:.72,gaps:.5,seed:23},{w:8,h:6,holes:.6,gaps:.4}];
+function rng(a){return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const segDist=(x,y,a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1)));return Math.hypot(x-a[0]-t*dx,y-a[1]-t*dy)};
+function makeBoard(L,seed=L.seed){
+  const R=rng(seed),{w,h}=L,W=w*C,H=h*C;
+  // A winding route through every cell: start from a snake, then shuffle it ("backbite").
+  let p=[];for(let y=0;y<h;y++)for(let i=0;i<w;i++)p.push([y%2?w-1-i:i,y]);
+  for(let n=0;n<w*h*12;n++){if(R()<.5)p.reverse();
+    const [x,y]=p[0],[dx,dy]=[[1,0],[-1,0],[0,1],[0,-1]][R()*4|0],i=p.findIndex(q=>q[0]==x+dx&&q[1]==y+dy);
+    if(i>1)p=p.slice(0,i).reverse().concat(p.slice(i))}
+  if(p[0][0]+p[0][1]*2>p.at(-1)[0]+p.at(-1)[1]*2)p.reverse();
+  const mid=p.map(([x,y])=>[(x+.5)*C,(y+.5)*C]),idx={};p.forEach((q,i)=>idx[q]=i);
+  // Holes beside the route; the painted line swerves away from each one.
+  const holes=[],pts=[mid[0]],marks=[];let side=1;
+  for(let i=1;i<p.length;i++){const [x,y]=mid[i],a=mid[i-1],b=mid[i+1];
+    pts.push([(x+a[0])/2,(y+a[1])/2]);
+    let q=[x,y];
+    if(b){const ux=(x-a[0])/C,uy=(y-a[1])/C,vx=(b[0]-x)/C,vy=(b[1]-y)/C,turn=ux!=vx||uy!=vy;
+      if(i>1&&R()<L.holes){
+        const ox=turn?ux-vx:-uy*(side=-side),oy=turn?uy-vy:ux*side,k=turn?4:8;
+        holes.push([x+ox*6.5,y+oy*6.5]);q=[x-ox*k,y-oy*k]}
+      else if(turn)q=[x-(ux-vx)*3,y-(uy-vy)*3]}
+    pts.push(q);if(i%4==0&&i<p.length-2)marks.push({n:i/4,p:q})}
+  // Round the line's corners.
+  let line=pts;for(let k=0;k<2;k++)line=line.flatMap((a,i)=>{const b=line[i+1];return b?(i?[]:[a]).concat([[a[0]*.75+b[0]*.25,a[1]*.75+b[1]*.25],[a[0]*.25+b[0]*.75,a[1]*.25+b[1]*.75]]):[a]});
+  const lineDist=(x,y)=>{let m=1e9;for(let i=1;i<line.length;i++)m=Math.min(m,segDist(x,y,line[i-1],line[i]));return m};
+  // Walls between cells that are not neighbors on the route; some become open gaps with a hole in them.
+  const vs={},hs={},cand=[];
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)for(const v of[1,0]){const nx=x+v,ny=y+1-v;if(nx>=w||ny>=h)continue;
+    const d=Math.abs(idx[[x,y]]-idx[[nx,ny]]);if(d==1)continue;
+    (v?vs:hs)[[x,y]]=1;if(d<14&&d>2)cand.push([v,x,y])}
+  for(const [v,x,y]of cand){if(R()>L.gaps)continue;const q=v?[(x+1)*C,(y+.5)*C]:[(x+.5)*C,(y+1)*C];
+    if(lineDist(...q)>=HR+6&&holes.every(o=>Math.hypot(o[0]-q[0],o[1]-q[1])>HR*2+5)){delete(v?vs:hs)[[x,y]];holes.push(q)}}
+  const walls=[],t=WT/2;
+  for(let x=0;x<w-1;x++)for(let y=0;y<h;y++)if(vs[[x,y]]){let e=y;while(vs[[x,e+1]])e++;walls.push([(x+1)*C-t,y*C-t,WT,(e-y+1)*C+WT]);y=e}
+  for(let y=0;y<h-1;y++)for(let x=0;x<w;x++)if(hs[[x,y]]){let e=x;while(hs[[e+1,y]])e++;walls.push([x*C-t,(y+1)*C-t,(e-x+1)*C+WT,WT]);x=e}
+  return{W,H,holes,line,marks,walls,lineDist,start:line[0],end:line.at(-1)};
+}
+const newBall=q=>({x:q[0],y:q[1],vx:0,vy:0,tx:0,ty:0,hit:0,fall:null});
+// One physics step. ax, ay: wanted board tilt as sin(angle), right and down.
+function step(b,B,ax,ay,dt){
+  const k=1-Math.exp(-dt*20);b.tx+=(ax-b.tx)*k;b.ty+=(ay-b.ty)*k;
+  const dr=Math.exp(-dt*.7);b.vx=(b.vx+b.tx*G*dt)*dr;b.vy=(b.vy+b.ty*G*dt)*dr;
+  for(const o of B.holes){const dx=o[0]-b.x,dy=o[1]-b.y,d=Math.hypot(dx,dy);
+    if(d<HR){const f=5000*(1-d/HR)*dt/(d||1);b.vx+=dx*f;b.vy+=dy*f;if(d<HR*.62){b.fall=o;return}}}
+  b.x+=b.vx*dt;b.y+=b.vy*dt;
+  const bounce=(nx,ny,push)=>{b.x+=nx*push;b.y+=ny*push;const v=b.vx*nx+b.vy*ny;if(v<0){b.hit=Math.max(b.hit,-v);const e=v<-25?1.35:1;b.vx-=e*v*nx;b.vy-=e*v*ny}};
+  if(b.x<BR)bounce(1,0,BR-b.x);if(b.x>B.W-BR)bounce(-1,0,b.x-B.W+BR);
+  if(b.y<BR)bounce(0,1,BR-b.y);if(b.y>B.H-BR)bounce(0,-1,b.y-B.H+BR);
+  for(const [x,y,w,h]of B.walls){const dx=b.x-Math.max(x,Math.min(x+w,b.x)),dy=b.y-Math.max(y,Math.min(y+h,b.y)),d=Math.hypot(dx,dy);
+    if(d<BR&&d>0)bounce(dx/d,dy/d,BR-d)}
+}
+// The robot: steer toward a point a little ahead on the painted line, braking on speed.
+function robotTilt(b,B,S){
+  let best=1e9,bi=S.i||0;for(let i=bi;i<Math.min(B.line.length,bi+12);i++){const q=B.line[i],d=Math.hypot(q[0]-b.x,q[1]-b.y);if(d<=best){best=d;bi=i}}
+  S.i=bi;let i=bi,left=9;while(i<B.line.length-1&&left>0){left-=Math.hypot(B.line[i+1][0]-B.line[i][0],B.line[i+1][1]-B.line[i][1]);i++}
+  const q=B.line[i],dx=q[0]-b.x,dy=q[1]-b.y,d=Math.hypot(dx,dy)||1,v=Math.min(70,d*7),c=a=>Math.max(-.12,Math.min(.12,a/G));
+  return[c((dx/d*v-b.vx)*9),c((dy/d*v-b.vy)*9)];
+}
+/*end*/
+{
+const $=i=>document.getElementById(i),cv=$('cv'),g=cv.getContext('2d'),MAX=.17;
+const store=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem('tiltlab-'+k));localStorage.setItem('tiltlab-'+k,JSON.stringify(v))}catch(e){return null}};
+let lv=0,B,ball,mode='',state='ready',time=0,lost=0,far=0,mark=null,S={},scale=1,bg,want=[0,0],trail=0,fallT=0,lastT=0,acc=0,seed=0;
+let raw=null,zero=null,turn=store('turn')||0,motionOn=false,drag=null,keys={},shown='';
+const say=t=>$('txt').textContent=t;
+
+// ---------- drawing ----------
+function layout(){
+  const r=$('stage').getBoundingClientRect(),pad=.055,aw=r.width-46,ah=r.height-34;
+  const w=Math.max(120,Math.min(aw,ah*(B.W/B.H+pad*2)/(1+pad*2))),m=w/(B.W/B.H+pad*2)*pad,iw=w-2*m,ih=iw*B.H/B.W;
+  $('box').style.width=w+'px';$('box').style.height=ih+2*m+'px';
+  Object.assign($('well').style,{left:m+'px',top:m+'px',width:iw+'px',height:ih+'px'});
+  const d=Math.min(2,devicePixelRatio||1);cv.width=Math.round(iw*d);cv.height=Math.round(ih*d);scale=cv.width/B.W;
+  bg=document.createElement('canvas');bg.width=cv.width;bg.height=cv.height;paint(bg.getContext('2d'));
+}
+function paint(c){
+  c.scale(scale,scale);const R=rng(7),{W,H}=B;
+  let f=c.createLinearGradient(0,0,W,H);f.addColorStop(0,'#fbe2b0');f.addColorStop(1,'#e9bd7c');c.fillStyle=f;c.fillRect(0,0,W,H);
+  for(let i=0;i<70;i++){const y=R()*H,a=R()*5;c.strokeStyle=`rgba(150,88,32,${.05+R()*.11})`;c.lineWidth=.3+R()*.9;c.beginPath();c.moveTo(0,y);c.bezierCurveTo(W*.3,y+a,W*.6,y-a,W,y+a*.6);c.stroke()}
+  c.lineJoin=c.lineCap='round';c.strokeStyle='#2c1509';c.lineWidth=1.5;c.beginPath();B.line.forEach((q,i)=>i?c.lineTo(...q):c.moveTo(...q));c.stroke();
+  c.textAlign='center';c.textBaseline='middle';
+  const disc=(q,r,col,t,tc)=>{c.fillStyle=col;c.beginPath();c.arc(...q,r,0,7);c.fill();c.fillStyle=tc;c.font=`600 ${r*1.25}px Fredoka,sans-serif`;c.fillText(t,q[0],q[1]+.4)};
+  B.marks.forEach(m=>disc(m.p,4.6,'#a3231b',m.n,'#fff3dc'));
+  c.strokeStyle='#2c1509';c.lineWidth=1.2;c.beginPath();c.arc(...B.start,8.5,0,7);c.stroke();
+  c.fillStyle='#ffc83d';c.beginPath();c.arc(...B.end,11,0,7);c.fill();c.strokeStyle='#a3231b';c.lineWidth=2;c.stroke();
+  c.beginPath();for(let i=0;i<10;i++){const a=i*Math.PI/5-Math.PI/2,r=i%2?3:7;c.lineTo(B.end[0]+r*Math.cos(a),B.end[1]+r*Math.sin(a))}c.fillStyle='#a3231b';c.fill();
+  for(const o of B.holes){
+    c.fillStyle='#fff6';c.beginPath();c.arc(o[0]+.6,o[1]+.8,HR+.5,0,7);c.fill();
+    const h=c.createRadialGradient(o[0]+2,o[1]+3,1,o[0],o[1],HR);h.addColorStop(0,'#4a2712');h.addColorStop(.75,'#1d0d06');h.addColorStop(1,'#0c0402');
+    c.fillStyle=h;c.beginPath();c.arc(...o,HR,0,7);c.fill()}
+  c.fillStyle='#5a2c0c55';for(const [x,y,w,h]of B.walls){c.beginPath();c.roundRect(x+2.2,y+3.2,w,h,2);c.fill()}
+  c.fillStyle='#7c3d12';for(const [x,y,w,h]of B.walls){c.beginPath();c.roundRect(x,y,w,h,1.8);c.fill()}
+  c.fillStyle='#b9692a';for(const [x,y,w,h]of B.walls){c.beginPath();c.roundRect(x+.3,y+.2,w-1.2,h-1.4,1.5);c.fill()}
+  c.fillStyle='#e09a55';for(const [x,y,w,h]of B.walls){c.beginPath();c.roundRect(x+.8,y+.7,w>h?w-2.4:1,w>h?1:h-2.6,.5);c.fill()}
+}
+function draw(){
+  g.setTransform(1,0,0,1,0,0);g.drawImage(bg,0,0);g.scale(scale,scale);
+  let r=BR,{x,y}=ball;
+  if(ball.fall){const k=Math.min(1,fallT/.28);x+=(ball.fall[0]-x)*k;y+=(ball.fall[1]-y)*k;r=BR*(1-.45*k);g.globalAlpha=1-Math.max(0,fallT-.2)*4;if(fallT>.44)g.globalAlpha=0}
+  else{g.fillStyle='#3a1a0866';g.beginPath();g.ellipse(x+2.4+ball.tx*8,y+3.4+ball.ty*8,r,r*.92,.6,0,7);g.fill()}
+  const h=g.createRadialGradient(x-r*.35,y-r*.45,r*.05,x,y,r);h.addColorStop(0,'#fff');h.addColorStop(.25,'#dfe6ea');h.addColorStop(.62,'#7f8b93');h.addColorStop(.86,'#39424a');h.addColorStop(1,'#8d7a66');
+  g.fillStyle=h;g.beginPath();g.arc(x,y,r,0,7);g.fill();g.globalAlpha=1;
+  const dg=57.3*1.3;cv.style.transform=`rotateY(${(ball.tx*dg).toFixed(2)}deg) rotateX(${(-ball.ty*dg).toFixed(2)}deg)`;
+  $('kx').style.backgroundPosition=(ball.tx*160).toFixed(1)+'px 0';$('ky').style.backgroundPosition='0 '+(ball.ty*160).toFixed(1)+'px';
+  const s=time.toFixed(1)+'|'+lost+'|'+far;if(s!==shown){shown=s;$('time').textContent=time.toFixed(1);$('lost').textContent=lost;$('far').textContent=far+'/'+(B.marks.length+1)}
+}
+
+// ---------- sound ----------
+let ac,roll;
+function audio(){if(ac){ac.resume();return}try{ac=new(window.AudioContext||webkitAudioContext)();const n=ac.sampleRate*2,b=ac.createBuffer(1,n,n/2),d=b.getChannelData(0);let l=0;for(let i=0;i<n;i++)d[i]=l=l*.93+(Math.random()*2-1)*.2;
+  const s=ac.createBufferSource(),f=ac.createBiquadFilter();s.buffer=b;s.loop=true;f.type='bandpass';f.frequency.value=420;roll=ac.createGain();roll.gain.value=0;s.connect(f).connect(roll).connect(ac.destination);s.start()}catch(e){ac=null}}
+function tone(f,to,len,vol,at=0){if(!ac||!$('snd').checked)return;const t=ac.currentTime+at,o=ac.createOscillator(),v=ac.createGain();o.type='triangle';o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(to,t+len);v.gain.setValueAtTime(vol,t);v.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(v).connect(ac.destination);o.start(t);o.stop(t+len)}
+
+// ---------- tilt sensor ----------
+// Direction of gravity along the screen's right and down axes, whatever way the iPad is turned.
+function onTilt(e){
+  if(e.beta==null||e.gamma==null)return;
+  const b=e.beta*Math.PI/180,c=e.gamma*Math.PI/180,x=Math.cos(b)*Math.sin(c),up=-Math.sin(b);
+  const deg=typeof window.orientation==='number'?window.orientation:(screen.orientation&&screen.orientation.angle)||0,a=(deg+turn)*Math.PI/180;
+  const n=[x*Math.cos(a)-up*Math.sin(a),-(x*Math.sin(a)+up*Math.cos(a))];
+  raw=raw?[raw[0]+(n[0]-raw[0])*.5,raw[1]+(n[1]-raw[1])*.5]:n;
+}
+let perms=null,asked=0;if(window.claude&&claude.use)claude.use('permissions').then(p=>perms=p,()=>{});
+const NO='The motion sensor is blocked here. On an iPad, open this page’s link in Safari, not inside the Claude app. Dragging works everywhere.';
+async function startTilt(){
+  audio();
+  if(!motionOn){
+    say('Asking for the motion sensor…');
+    try{
+      if(perms){let s;try{s=await perms.state('motion')}catch(e){}
+        if(s!=='granted'){if(s==='unavailable')throw 0;const r=await perms.request(['motion']);if(r===false)throw 0}}
+      const D=window.DeviceOrientationEvent;if(!D)throw 0;
+      if(D.requestPermission){const a=await D.requestPermission();if(a!=='granted'){say('Motion access was declined. Close this tab, open the page again and choose Allow.');return}}
+      addEventListener('deviceorientation',onTilt);
+      for(let i=0;i<15&&!raw;i++)await new Promise(r=>setTimeout(r,100));
+      if(!raw){removeEventListener('deviceorientation',onTilt);throw 0}
+      motionOn=true;
+    }catch(e){say(e&&e.name==='NotAllowedError'&&!asked++?'Tap Play by tilting once more to allow the motion sensor.':NO);return}
+  }
+  zero=raw.slice();
+  if(mode==='tilt'&&state==='play'){say('Level set to how you are holding it now.');return}
+  play('tilt');
+}
+
+// ---------- game ----------
+function play(m){
+  mode=m;$('touch').setAttribute('aria-pressed',m==='drag');$('robot').setAttribute('aria-pressed',m==='robot');
+  $('go').textContent=m==='tilt'?'Set level':'Play by tilting';reset();state='play';
+  say({tilt:'Tilt gently. Tap Set level to make your current grip the flat position.',drag:'Drag on the board to tilt it, or use the arrow keys.',robot:'The robot tilts the board to follow the painted line.'}[m]);
+}
+function reset(){ball=newBall(B.start);time=lost=far=0;mark=null;S={i:0};drag=null;$('next').hidden=true;state=mode?'play':'ready'}
+function load(n){lv=n;if(n==3)seed=Math.random()*1e9|0;B=makeBoard(LEVELS[n],n==3?seed:undefined);reset();const b=n<3&&store('best'+n);$('best').textContent=b?b.toFixed(1):'–';layout();draw()}
+function win(){
+  state='won';far=B.marks.length+1;[523,659,784,1047].forEach((f,i)=>tone(f,f,.35,.15,i*.11));
+  let t=(mode==='robot'?'The robot made it in ':'You made it in ')+time.toFixed(1)+' seconds with '+lost+(lost===1?' ball lost.':' balls lost.');
+  if(mode!=='robot'&&lv<3){const b=store('best'+lv);if(!b||time<b){store('best'+lv,time);$('best').textContent=time.toFixed(1);if(b)t+=' New best!'}}
+  say(t);$('next').textContent=lv<2?'Next board':'New shuffled board';$('next').hidden=false;
+}
+function tick(dt){
+  if(state==='play'){
+    if(ball.fall){fallT+=dt;if(fallT>.75){const tx=ball.tx,ty=ball.ty;ball=newBall($('chk').checked&&mark?mark.p:B.start);ball.tx=tx;ball.ty=ty;if(!$('chk').checked)far=0;S={i:B.line.reduce((m,q,i)=>Math.hypot(q[0]-ball.x,q[1]-ball.y)<Math.hypot(B.line[m][0]-ball.x,B.line[m][1]-ball.y)?i:m,0)}}return}
+    time+=dt;const s=+$('sens').value;
+    if(mode==='robot')want=robotTilt(ball,B,S);
+    else{let x=0,y=0;if(mode==='tilt'&&raw&&zero){x=(raw[0]-zero[0])*s;y=(raw[1]-zero[1])*s}
+      else if(drag){x=drag[2]/90*.1*s/.6;y=drag[3]/90*.1*s/.6}
+      if(mode==='drag'){x+=((keys.ArrowRight|0)-(keys.ArrowLeft|0))*.06;y+=((keys.ArrowDown|0)-(keys.ArrowUp|0))*.06}
+      const m=Math.hypot(x,y)/MAX;want=m>1?[x/m,y/m]:[x,y]}
+    step(ball,B,want[0],want[1],dt);
+    if(ball.fall){lost++;fallT=0;tone(300,60,.35,.4);tone(110,70,.12,.4,.3);return}
+    for(const m of B.marks)if(m.n>far&&Math.hypot(m.p[0]-ball.x,m.p[1]-ball.y)<11){far=m.n;mark=m;tone(880,880,.12,.08)}
+    if(Math.hypot(B.end[0]-ball.x,B.end[1]-ball.y)<8)win();
+  }else{ball.tx*=.99;ball.ty*=.99;if(state==='won'){ball.x+=(B.end[0]-ball.x)*.03;ball.y+=(B.end[1]-ball.y)*.03}}
+}
+function frame(t){
+  const e=Math.min(.05,(t-lastT)/1000||0);lastT=t;acc+=e;while(acc>=1/240){tick(1/240);acc-=1/240}
+  if(ball.hit>35)tone(190+Math.random()*50,90,.07,Math.min(.4,ball.hit/500));ball.hit=0;
+  if(roll){const v=Math.hypot(ball.vx,ball.vy);roll.gain.setTargetAtTime(state==='play'&&!ball.fall&&$('snd').checked?Math.min(.5,v/350):0,ac.currentTime,.04)}
+  draw();requestAnimationFrame(frame);
+}
+$('go').onclick=startTilt;$('touch').onclick=()=>{audio();play('drag')};$('robot').onclick=()=>{audio();play('robot')};
+$('again').onclick=()=>{reset();if(mode)say('Off you go again.')};
+$('board').onchange=e=>load(+e.target.value);
+$('next').onclick=()=>{const n=Math.min(3,lv+1);$('board').value=n;load(n);say('A new board. Good luck!')};
+$('gear').onclick=()=>{const o=$('set').hidden;$('set').hidden=!o;$('gear').setAttribute('aria-expanded',o)};
+$('rot').onclick=()=>{turn=(turn+90)%360;store('turn',turn);raw=zero=null;mode==='tilt'&&setTimeout(()=>{if(raw)zero=raw.slice()},150);say('Controls turned to '+turn+'°.')};
+for(const k of['sens','chk','snd']){const e=$(k),p=e.type==='range'?'value':'checked',v=store(k);if(v!=null)e[p]=v;e.addEventListener('input',()=>store(k,e[p]))}
+const st=$('stage');
+st.onpointerdown=e=>{if(mode!=='drag'){if(mode)return;audio();play('drag')}drag=[e.clientX,e.clientY,0,0];try{st.setPointerCapture(e.pointerId)}catch(x){}};
+st.onpointermove=e=>{if(drag){drag[2]=e.clientX-drag[0];drag[3]=e.clientY-drag[1]}};st.onpointerup=st.onpointercancel=()=>drag=null;
+addEventListener('keydown',e=>{if(!e.key.startsWith('Arrow')||/INPUT|SELECT/.test(e.target.tagName))return;e.preventDefault();if(!mode)play('drag');keys[e.key]=1});
+addEventListener('keyup',e=>keys[e.key]=0);
+document.addEventListener('visibilitychange',()=>{keys={};if(ac)document.hidden?ac.suspend():ac.resume()});
+load(0);const ro=new ResizeObserver(()=>{layout();draw()});ro.observe(st);document.fonts&&document.fonts.ready.then(()=>{layout();draw()});
+requestAnimationFrame(frame);
+}
+</script></body></html>
